@@ -14,7 +14,7 @@ pxa1088_dirs := \
 	libstagefrighthw \
 	marvell-gralloc \
 	phycontmem-lib \
-	sd8787 \
+	sd8887 \
 	vmeta-lib
 
 include $(call all-named-subdir-makefiles,$(pxa1088_dirs))
@@ -23,5 +23,5 @@ endif
 endif
 
 ifneq ($(BOARD_HAVE_BLUETOOTH_MRVL),)
-	include $(call all-named-subdir-makefiles,libbt-vendor)
+	include hardware/marvell/libbt-vendor/Android.mk
 endif
