@@ -387,16 +387,19 @@ ceuSTATUS _ceu_dump_image_from_memory(
 
 #ifdef ANDROID
     SkBitmap bm;
-    SkBitmap::Config config;
+    SkColorType colorType;
+    SkAlphaType alphaType;
 
-    switch(format)
+    switch (format)
     {
     case GPU_FORMAT_RGB565:
-        config = SkBitmap::kRGB_565_Config;
+        colorType = kRGB_565_SkColorType;
+        alphaType = kOpaque_SkAlphaType;
         break;
 
     case GPU_FORMAT_RGBA8888:
-        config = SkBitmap::kARGB_8888_Config;
+        colorType = kRGBA_8888_SkColorType;
+        alphaType = kUnpremul_SkAlphaType;
         break;
 
     default:
@@ -404,7 +407,13 @@ ceuSTATUS _ceu_dump_image_from_memory(
         return ceuSTATUS_FAILED;
     }
 
-    bm.setConfig(config, width, height, stride, kIgnore_SkAlphaType);
+    SkImageInfo info = SkImageInfo::Make(
+        width, height, colorType, alphaType);
+
+    if (!bm.setInfo(info, stride)) {
+        GPU_CEU_ERROR_LOG(("%s: Invalid bitmap layout", __FUNCTION__));
+        return ceuSTATUS_FAILED;
+    }
 
     bm.setPixels(srcMemory);
 

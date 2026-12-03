@@ -8,11 +8,14 @@ LOCAL_SRC_FILES := gpu_csc.cpp ARGB8888ToYUV_data.c
 LOCAL_SHARED_LIBRARIES := libgcu libcutils
 
 LOCAL_SRC_FILES += ARGB8888ToYUV_NEON.s
-LOCAL_SRC_FILES += ARGB8888ToYUV_C.c
+# C fallback excluded: NEON provides the same public symbols.
 
 LOCAL_LDFLAGS += -Wl,--no-warn-shared-textrel
 
 LOCAL_C_INCLUDES += \
+    hardware/marvell/graphics-old/include \
+    hardware/marvell/gpu-engine/csc/include \
+    hardware/marvell/gpu-engine/csc/source \
     hardware/marvell/pxa1088/graphics/user/include \
     hardware/marvell/pxa1088/graphics/include \
     hardware/marvell/pxa1088/graphics \

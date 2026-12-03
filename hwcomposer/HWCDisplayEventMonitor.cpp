@@ -36,7 +36,7 @@
 using namespace android;
 
 HWCDisplayEventMonitor::HWCDisplayEventMonitor(hwc_procs_t * procs)
-    : mProcs( procs ), mVsyncOn(false) {
+    : mProcs(procs), mVsyncFd(-1), mVsyncOn(false) {
     mVsyncFd = open(VSYNC_CTRL_PATH, O_WRONLY);
     if( mVsyncFd < 0 ) {
         ALOGE("Open vsync control file %s failed : %s", VSYNC_CTRL_PATH, strerror(errno));
@@ -44,76 +44,143 @@ HWCDisplayEventMonitor::HWCDisplayEventMonitor(hwc_procs_t * procs)
 }
 
 HWCDisplayEventMonitor::~HWCDisplayEventMonitor() {
-    if( mVsyncFd > 0 )
+    if( mVsyncFd >= 0 )
         close(mVsyncFd);
 }
 
 void HWCDisplayEventMonitor::eventControl(int event, int enabled) {
-    const char *value = enabled ? "u1" : "u0";
-    int fd = -1;
-    ALOGV("setevent %d to %d", event, enabled);
-    switch( event ) {
-        case HWC_EVENT_VSYNC:
-            fd = mVsyncFd;
-            if( !(mVsyncOn^(enabled == 1)) ) return;
-            mVsyncOn = (enabled == 1);
-            break;
-        default:
-            break;
+    if (event != HWC_EVENT_VSYNC) {
+        ALOGE("Unsupported HWC event: %d", event);
+        return;
     }
-    if( fd < 0 ) {
-        ALOGE("HWC eventControl not supported for event : %d", event);
-    } else {
-        _writeToFile(fd, value, 2);
+
+    const bool requested = (enabled == 1);
+    if (mVsyncOn == requested)
+        return;
+
+    if (mVsyncFd < 0) {
+        ALOGE("VSync control fd unavailable");
+        return;
     }
+
+    const char *value = requested ? "u1" : "u0";
+    const ssize_t written = write(mVsyncFd, value, 2);
+
+    if (written != 2) {
+        ALOGE("VSync control write failed: result=%zd errno=%d (%s)",
+              written, errno, strerror(errno));
+        return;
+    }
+
+    mVsyncOn = requested;
 }
+
 
 void HWCDisplayEventMonitor::onFirstRef() {
     run("Display event monitor", PRIORITY_URGENT_DISPLAY);
 }
 
 bool HWCDisplayEventMonitor::threadLoop() {
+    const int fd = open(VSYNC_TIMESTAMP_PATH, O_RDONLY);
 
-    uint64_t timestamp = 0;
-    int fd;
-    const int max_count = 64;
-    char buffer[max_count];
-    struct pollfd ufds;
-    int len, res;
-    memset(buffer, 0, max_count);
-
-    fd = open(VSYNC_TIMESTAMP_PATH, O_RDONLY);
-    if(fd < 0) {
-        ALOGE("open vsync event file failed");
+    if (fd < 0) {
+        ALOGE("VSync timestamp open failed: %s", strerror(errno));
         return false;
     }
 
-    ufds.fd = fd;
-    ufds.events = 0;
+    struct pollfd pfd;
+    memset(&pfd, 0, sizeof(pfd));
+    pfd.fd = fd;
+    pfd.events = POLLPRI | POLLERR;
 
-    do {
-        res = poll(&ufds, 1, -1);
-        if(res <= 0){
-            ALOGV("poll return error %d", res);
+    char buffer[64];
+    uint64_t lastTimestamp = 0;
+
+    /*
+     * Read once before polling to establish the initial
+     * sysfs_notify event state.
+     */
+    lseek(fd, 0, SEEK_SET);
+    memset(buffer, 0, sizeof(buffer));
+    ssize_t length = read(fd, buffer, sizeof(buffer) - 1);
+
+    if (length > 0) {
+        buffer[length] = '\0';
+        lastTimestamp = strtoull(buffer, NULL, 16);
+    } else {
+        ALOGE("Initial VSync timestamp read failed: %s",
+              length < 0 ? strerror(errno) : "empty attribute");
+    }
+
+    ALOGI("DEGAS_VSYNC_FIX: monitor started");
+
+    unsigned int delivered = 0;
+
+    while (!exitPending()) {
+        pfd.revents = 0;
+        int result = poll(&pfd, 1, 250);
+
+        if (result == 0)
+            continue;
+
+        if (result < 0) {
+            if (errno == EINTR)
+                continue;
+
+            ALOGE("VSync poll failed: %s", strerror(errno));
+            break;
+        }
+
+        if (pfd.revents & POLLNVAL) {
+            ALOGE("VSync poll returned POLLNVAL");
+            break;
+        }
+
+        if (!(pfd.revents & (POLLPRI | POLLERR)))
+            continue;
+
+        if (lseek(fd, 0, SEEK_SET) < 0) {
+            ALOGE("VSync timestamp seek failed: %s", strerror(errno));
             continue;
         }
 
-        lseek(fd, 0, SEEK_SET);
-        len = read(fd, buffer, max_count);
+        memset(buffer, 0, sizeof(buffer));
+        length = read(fd, buffer, sizeof(buffer) - 1);
 
-        if(len > 0) {
-            timestamp = strtoull(buffer, NULL, 16);
+        if (length <= 0) {
+            ALOGE("VSync timestamp read failed: result=%zd", length);
+            continue;
+        }
 
-            if (mVsyncOn && mProcs && mProcs->vsync ) {
-                ALOGV("fire vsync event w/ timestamp = %lld", timestamp);
-                mProcs->vsync(mProcs, 0, timestamp);
+        buffer[length] = '\0';
+
+        char *end = NULL;
+        errno = 0;
+        uint64_t timestamp = strtoull(buffer, &end, 16);
+
+        if (errno || end == buffer || timestamp == 0)
+            continue;
+
+        if (timestamp <= lastTimestamp)
+            continue;
+
+        lastTimestamp = timestamp;
+
+        if (mVsyncOn && mProcs && mProcs->vsync) {
+            mProcs->vsync(mProcs, 0, timestamp);
+            delivered++;
+
+            if (delivered == 1 || delivered % 300 == 0) {
+                ALOGI("DEGAS_VSYNC_FIX: callbacks=%u timestamp=%llu",
+                      delivered, (unsigned long long)timestamp);
             }
         }
-    } while (1);
+    }
 
     close(fd);
     return false;
 }
+
 
 void HWCDisplayEventMonitor::_writeToFile(int fd, const char * value, int size) {
     int ret = write(fd, value, size);

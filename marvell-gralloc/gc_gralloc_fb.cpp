@@ -235,6 +235,7 @@ fb_post(
     else
     {
         ALOGE("Cannot post this buffer");
+        return -EINVAL;
     }
 
     return 0;

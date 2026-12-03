@@ -103,8 +103,8 @@ gpu_csc_ARGBToI420:
 
     ADD         r11,  r11,  r10,  LSL #16
     VMOV.u16    d26,  #0x80                             @ [0x80 0x80 0x80 0x80]
-    VMOV.u32    d20,  r11,  r9                          @ [0 k0 k1 k2]
-    VMOV.u32    d21,  r4,   r5                          @ [0 k4  0 k3]
+    VMOV    d20,  r11,  r9                          @ [0 k0 k1 k2]
+    VMOV    d21,  r4,   r5                          @ [0 k4  0 k3]
 
     LDR         r9,   [r3,  #4*0]                       @ Y-plane scanline size
     LDR         r10,  [r3,  #4*1]                       @ U-plane scanline size
@@ -206,7 +206,7 @@ ARGB8888_I420_line_loop_batch_getUV:
     VADD.s16    d1,   d19,  d26                         @ +0x80
     VADD.s16    d0,   d18,  d26
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff [V0 V1 V2 V3 U0 U1 U2 U3]
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff [V0 V1 V2 V3 U0 U1 U2 U3]
 
     TST         r3,   #27
     BNE         ARGB8888_I420_line_loop_batch_skipPLD
@@ -274,7 +274,7 @@ ARGB8888_I420_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #12                         @ >>12
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[0],[r1]!                             @ store U
     VST1.8      d4[2],[r2]!                             @ store V
@@ -315,7 +315,7 @@ ARGB8888_I420_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[0],[r1]!                             @ store U
     VST1.8      d4[2],[r2]!                             @ store V
@@ -362,7 +362,7 @@ ARGB8888_I420_last_line_loop_batch_getUV:
     VADD.s16    d1,   d19,  d26                         @ +0x80
     VADD.s16    d0,   d18,  d26
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff
 
     TST         r3,   #27
     BNE         ARGB8888_I420_last_line_loop_batch_skipPLD
@@ -414,7 +414,7 @@ ARGB8888_I420_last_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[0],[r1]!                             @ store U
     VST1.8      d4[2],[r2]!                             @ store V
@@ -445,7 +445,7 @@ ARGB8888_I420_last_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #10                         @ >>10
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff
 
     VST1.8      d4[0],[r1]!                             @ store U
     VST1.8      d4[2],[r2]!                             @ store V
@@ -891,8 +891,8 @@ gpu_csc_ARGBToNV21:
 
     ADD         r11,  r11,  r10,  LSL #16
     VMOV.u16    d26,  #0x80                             @ [0x80 0x80 0x80 0x80]
-    VMOV.u32    d20,  r11,  r9                          @ [0 k0 k1 k2]
-    VMOV.u32    d21,  r4,   r5                          @ [0 k4  0 k3]
+    VMOV    d20,  r11,  r9                          @ [0 k0 k1 k2]
+    VMOV    d21,  r4,   r5                          @ [0 k4  0 k3]
 
     LDR         r9,   [r3,  #4*0]                       @ Y-plane scanline size
     LDR         r10,  [r3,  #4*1]                       @ U-plane scanline size
@@ -992,7 +992,7 @@ gpu_csc_ARGBToNV21_line_loop_batch:
 
     VZIP.s16    d1,   d0
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff
 
     TST         r3,   #27
     BNE         gpu_csc_ARGBToNV21_line_loop_batch_skipPLD
@@ -1060,7 +1060,7 @@ gpu_csc_ARGBToNV21_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #12                         @ >>12
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[2],[r1]!                             @ store V
     VST1.8      d4[0],[r1]!                             @ store U
@@ -1101,7 +1101,7 @@ gpu_csc_ARGBToNV21_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[2],[r1]!                             @ store V
     VST1.8      d4[0],[r1]!                             @ store U
@@ -1150,7 +1150,7 @@ gpu_csc_ARGBToNV21_last_line_loop_batch_getUV:
 
     VZIP.s16    d1,   d0
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff
 
     TST         r3,   #27
     BNE         gpu_csc_ARGBToNV21_last_line_loop_batch_skipPLD
@@ -1202,7 +1202,7 @@ gpu_csc_ARGBToNV21_last_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[2],[r1]!                             @ store V
     VST1.8      d4[0],[r1]!                             @ store U
@@ -1233,7 +1233,7 @@ gpu_csc_ARGBToNV21_last_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #10                         @ >>10
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff
 
     VST1.8      d4[2],[r1]!                             @ store V
     VST1.8      d4[0],[r1]!                             @ store U
@@ -1666,8 +1666,8 @@ gpu_csc_ARGBToNV12:
 
     ADD         r11,  r11,  r10,  LSL #16
     VMOV.u16    d26,  #0x80                             @ [0x80 0x80 0x80 0x80]
-    VMOV.u32    d20,  r11,  r9                          @ [0 k0 k1 k2]
-    VMOV.u32    d21,  r4,   r5                          @ [0 k4  0 k3]
+    VMOV    d20,  r11,  r9                          @ [0 k0 k1 k2]
+    VMOV    d21,  r4,   r5                          @ [0 k4  0 k3]
 
     LDR         r9,   [r3,  #4*0]                       @ Y-plane scanline size
     LDR         r10,  [r3,  #4*1]                       @ U-plane scanline size
@@ -1767,7 +1767,7 @@ gpu_csc_ARGBToNV12_line_loop_batch:
 
     VZIP.s16    d1,   d0
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff
 
     TST         r3,   #27
     BNE         gpu_csc_ARGBToNV12_line_loop_batch_skipPLD
@@ -1835,7 +1835,7 @@ gpu_csc_ARGBToNV12_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #12                         @ >>12
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[0],[r1]!                             @ store U
     VST1.8      d4[2],[r1]!                             @ store V
@@ -1876,7 +1876,7 @@ gpu_csc_ARGBToNV12_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[0],[r1]!                             @ store U
     VST1.8      d4[2],[r1]!                             @ store V
@@ -1925,7 +1925,7 @@ gpu_csc_ARGBToNV12_last_line_loop_batch_getUV:
 
     VZIP.s16    d1,   d0
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff
     TST         r3,   #27
     BNE         gpu_csc_ARGBToNV12_last_line_loop_batch_skipPLD
     TST         r1,   #29
@@ -1976,7 +1976,7 @@ gpu_csc_ARGBToNV12_last_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     VST1.8      d4[0],[r1]!                             @ store U
     VST1.8      d4[2],[r1]!                             @ store V
@@ -2007,7 +2007,7 @@ gpu_csc_ARGBToNV12_last_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #10                         @ >>10
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff
 
     VST1.8      d4[0],[r1]!                             @ store U
     VST1.8      d4[2],[r1]!                             @ store V
@@ -2440,8 +2440,8 @@ gpu_csc_ARGBToUYVY:
 
     ADD         r11,  r11,  r10,  LSL #16
     VMOV.u16    d26,  #0x80                             @ [0x80 0x80 0x80 0x80]
-    VMOV.u32    d20,  r11,  r9                          @ [0 k0 k1 k2]
-    VMOV.u32    d21,  r4,   r5                          @ [0 k4  0 k3]
+    VMOV    d20,  r11,  r9                          @ [0 k0 k1 k2]
+    VMOV    d21,  r4,   r5                          @ [0 k4  0 k3]
 
     MOV         r9,   r3                                @ Y-plane scanline size
 
@@ -2499,7 +2499,7 @@ gpu_csc_ARGBToUYVY_line_loop_batch_getUV:
 
     VZIP.s16    d0,   d1
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff
 
     VZIP.s8     d0,   d4
     TST         r3,   #27
@@ -2552,7 +2552,7 @@ gpu_csc_ARGBToUYVY_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
 
     ADD         lr,   r3,   #2
     VST1.8      d4[0],[r3]                              @ store U
@@ -2587,7 +2587,7 @@ gpu_csc_ARGBToUYVY_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #10                         @ >>10
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff
 
     VST1.8      d4[0],[r3]                              @ store U
 
@@ -2847,8 +2847,8 @@ gpu_csc_RGBToNV12:
 
     ADD         r11,  r11,  r10,  LSL #16
     VMOV.u16    d26,  #0x80                             @ [0x80 0x80 0x80 0x80]
-    VMOV.u32    d20,  r11,  r9                          @ [0 k0 k1 k2]
-    VMOV.u32    d21,  r4,   r5                          @ [0 k4  0 k3]
+    VMOV    d20,  r11,  r9                          @ [0 k0 k1 k2]
+    VMOV    d21,  r4,   r5                          @ [0 k4  0 k3]
 
     LDR         r9,   [r3,  #4*0]                       @ Y-plane scanline size
     LDR         r10,  [r3,  #4*1]                       @ U-plane scanline size
@@ -2958,7 +2958,7 @@ gpu_csc_RGBToNV12_line_loop_batch_getUV:
 
     VZIP.s16    d1,   d0
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff
     TST         r3,   #27
     BNE         gpu_csc_RGBToNV12_line_loop_batch_skipPLD
     TST         r1,   #29
@@ -3039,7 +3039,7 @@ gpu_csc_RGBToNV12_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #12                         @ >>12
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
     VREV32.16   d4,   d4
 
     VST1.8      d4[2],[r1]!                             @ store UV
@@ -3097,7 +3097,7 @@ gpu_csc_RGBToNV12_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
     VREV32.16   d4,   d4
 
     VST1.8      d4[2],[r1]!                             @ store UV
@@ -3155,7 +3155,7 @@ gpu_csc_RGBToNV12_last_line_loop_batch_getUV:
 
     VZIP.s16    d1,   d0
 
-    VQSHRUN.s16 d0,   q0,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d0,   q0                          @ pack, clamp with 0 and 0xff
     VREV16.8    d0,   d0
     TST         r3,   #27
     BNE         gpu_csc_RGBToNV12_last_line_loop_batch_skipPLD
@@ -3221,7 +3221,7 @@ gpu_csc_RGBToNV12_last_line_loop_nobatch_getUV:
     VSHRN.s32   d4 ,  q2,   #11                         @ >>11
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff [0 V0 0 U0]
     VREV32.16   d4,   d4
 
     VST1.8      d4[2],[r1]!                             @ store UV
@@ -3269,7 +3269,7 @@ gpu_csc_RGBToNV12_last_line_loop_lastpixel:
     VSHRN.s32   d4 ,  q2,   #10                         @ >>10
     VADD.s16    d4,   d4,   d26                         @ +0x80
 
-    VQSHRUN.s16 d4,   q2,   #0                          @ pack, clamp with 0 and 0xff
+    VQMOVUN.s16 d4,   q2                          @ pack, clamp with 0 and 0xff
     VREV32.16   d4,   d4
 
     VST1.8      d4[2],[r1]!                             @ store UV

@@ -70,6 +70,8 @@ int usage(void)
             "       [ --ramdisk_offset <address> ]\n"
             "       [ --second_offset <address> ]\n"
             "       [ --tags_offset <address> ]\n"
+            "       [ --os_version <A.B.C> ]\n"
+            "       [ --os_patch_level <YYYY-MM-DD> ]\n"
             "       [ --id ]\n"
             "       [ --signature <filename> ]\n"
             "       -o|--output <filename>\n"
@@ -190,6 +192,9 @@ int main(int argc, char **argv)
                 dt_fn = val;
             } else if(!strcmp(arg, "--signature")) {
                 sig_fn = val;
+            } else if(!strcmp(arg, "--os_version") ||
+                      !strcmp(arg, "--os_patch_level")) {
+                /* The PXA1088 header uses these slots for DT metadata. */
             } else {
                 return usage();
             }

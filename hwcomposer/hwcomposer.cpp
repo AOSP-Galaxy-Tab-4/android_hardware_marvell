@@ -42,6 +42,8 @@
 
 #include <fcntl.h>
 #include <errno.h>
+#include <unistd.h>
+#include <sync/sync.h>
 
 #include <cutils/log.h>
 #include <cutils/atomic.h>
@@ -71,6 +73,8 @@
 
 #define ATRACE_TAG ATRACE_TAG_GRAPHICS
 #include <utils/Trace.h>
+
+#include <new>
 
 using namespace android;
 /*****************************************************************************/
@@ -144,7 +148,156 @@ static void dump_layer(hwc_layer_1_t const* l) {
             l->displayFrame.bottom);
 }
 
+
+#ifdef DEGAS_HWC_FB_ONLY
+#ifdef DEGAS_GALCORE5_FB_FENCE
+extern "C" int degas_fb_post_begin(void);
+extern "C" int degas_fb_post_end(int post_result, int *fence_fd);
+#endif
+
+static int degas_fb_prepare(
+    size_t numDisplays,
+    hwc_display_contents_1_t** displays)
+{
+    if (!displays)
+        return 0;
+
+    for (size_t i = 0; i < numDisplays; ++i) {
+        hwc_display_contents_1_t* d = displays[i];
+
+        if (!d || !d->numHwLayers)
+            continue;
+
+        for (size_t j = 0; j < d->numHwLayers; ++j) {
+            hwc_layer_1_t* layer = &d->hwLayers[j];
+
+            if (layer->compositionType != HWC_FRAMEBUFFER_TARGET) {
+                layer->compositionType = HWC_FRAMEBUFFER;
+                layer->hints = 0;
+            }
+        }
+    }
+
+    return 0;
+}
+
+static int degas_fb_set(
+    struct hwc_context_t* ctx,
+    size_t numDisplays,
+    hwc_display_contents_1_t** displays)
+{
+    int status = 0;
+
+    if (!displays)
+        return 0;
+
+    for (size_t i = 0; i < numDisplays; ++i) {
+        hwc_display_contents_1_t* d = displays[i];
+
+        if (!d)
+            continue;
+
+        d->retireFenceFd = -1;
+
+        bool ready = true;
+        hwc_layer_1_t* target = NULL;
+
+        for (size_t j = 0; j < d->numHwLayers; ++j) {
+            hwc_layer_1_t* layer = &d->hwLayers[j];
+
+            layer->releaseFenceFd = -1;
+
+            if (layer->compositionType == HWC_FRAMEBUFFER_TARGET)
+                target = layer;
+
+            if (layer->acquireFenceFd >= 0) {
+                int fd = layer->acquireFenceFd;
+                layer->acquireFenceFd = -1;
+
+                if (layer->compositionType == HWC_FRAMEBUFFER_TARGET &&
+                    sync_wait(fd, 3000) < 0) {
+                    int err = errno;
+                    ready = false;
+                    if (!status)
+                        status = err ? -err : -EIO;
+                }
+
+                close(fd);
+            }
+        }
+
+        if (!d->numHwLayers)
+            continue;
+
+        if (i >= HWC_NUM_DISPLAY_TYPES + 3) {
+            if (!status)
+                status = -EINVAL;
+            continue;
+        }
+
+        if (!ctx->fbdev[i] || !ctx->disp_actived[i])
+            continue;
+
+        if (!ready)
+            continue;
+
+        if (!target || !target->handle) {
+            if (!status)
+                status = -EINVAL;
+            continue;
+        }
+
+        // HWC1.1+ bypasses SurfaceFlinger's fbCompositionComplete(). Honor
+        // the framebuffer hook when provided; it is not a scanout fence.
+        if (ctx->fbdev[i]->compositionComplete) {
+            int ret = ctx->fbdev[i]->compositionComplete(ctx->fbdev[i]);
+            if (ret) {
+                ALOGE("DEGAS_HWC: compositionComplete failed: %d", ret);
+                if (!status)
+                    status = ret;
+                continue;
+            }
+        }
+
+        int ret;
+#ifdef DEGAS_GALCORE5_FB_FENCE
+        ret = degas_fb_post_begin();
+        if (ret) {
+            if (!status)
+                status = ret;
+            continue;
+        }
+#endif
+        ret = ctx->fbdev[i]->post(
+            ctx->fbdev[i], target->handle);
+#ifdef DEGAS_GALCORE5_FB_FENCE
+        int releaseFd = -1;
+        ret = degas_fb_post_end(ret, &releaseFd);
+#endif
+
+        if (ret) {
+            ALOGE("DEGAS_HWC: framebuffer post failed: %d", ret);
+            if (!status)
+                status = ret;
+        } else {
+#ifdef DEGAS_GALCORE5_FB_FENCE
+            // Transfer ownership of the returned buffer-release fence to SF.
+            // It is NOT a display-retire fence; do not duplicate it as one.
+            target->releaseFenceFd = releaseFd;
+#endif
+        }
+    }
+
+    return status;
+}
+
+#endif
+
 static int hwc_prepare(hwc_composer_device_1_t *dev, size_t numDisplays, hwc_display_contents_1_t** displays) {
+#ifdef DEGAS_HWC_FB_ONLY
+    return degas_fb_prepare(numDisplays, displays);
+#endif
+
     ATRACE_CALL();
     if (displays) {
         struct hwc_context_t *ctx = (struct hwc_context_t *)dev;
@@ -160,8 +313,12 @@ static int hwc_prepare(hwc_composer_device_1_t *dev, size_t numDisplays, hwc_dis
         }
 #endif
 #ifdef ENABLE_HWC_GC_PATH
-        if(ctx->baseComposer)
-            ctx->baseComposer->prepare(&ctx->device, numRestDisplays, displays);
+        if(ctx->baseComposer) {
+            int result = ctx->baseComposer->prepare(
+                &ctx->device, numRestDisplays, displays);
+            if (result != 0)
+                return result;
+        }
 #endif
     }
     return 0;
@@ -170,6 +327,10 @@ static int hwc_prepare(hwc_composer_device_1_t *dev, size_t numDisplays, hwc_dis
 static int hwc_set(struct hwc_composer_device_1 *dev,
                 size_t numDisplays, hwc_display_contents_1_t** displays)
 {
+#ifdef DEGAS_HWC_FB_ONLY
+    return degas_fb_set((struct hwc_context_t *)dev, numDisplays, displays);
+#endif
+
     ATRACE_CALL();
     int status = 0;
     uint32_t numRestDisplays = numDisplays;
@@ -211,9 +372,15 @@ static int hwc_set(struct hwc_composer_device_1 *dev,
         /* Post the frame buffer for HWC1.1, HWC1.0 will post buffer in fbPost */
         for(size_t i = 0; i < numDisplays; i++)
         {
+            if (i >= HWC_NUM_DISPLAY_TYPES + 3)
+                return -EINVAL;
+            if (!displays || !displays[i])
+                continue;
+            if (displays[i]->numHwLayers == 0)
+                continue;
             if(ctx->fbdev[i] != NULL && ctx->disp_actived[i])
             {
-                bool isMultiOverlay = true;
+                bool isMultiOverlay = displays[i]->numHwLayers > 1;
                 for(size_t j = 0; j < displays[i]->numHwLayers - 1; j++)
                 {
                     if(displays[i]->hwLayers[j].compositionType != HWC_OVERLAY)
@@ -224,7 +391,19 @@ static int hwc_set(struct hwc_composer_device_1 *dev,
                 }
                 if(!isMultiOverlay)
                 {
-                    ctx->fbdev[i]->post(ctx->fbdev[i], displays[i]->hwLayers[displays[i]->numHwLayers - 1].handle);
+                    {
+                    static unsigned int degas_post_count;
+                    int post_result = ctx->fbdev[i]->post(
+                        ctx->fbdev[i],
+                        displays[i]->hwLayers[displays[i]->numHwLayers - 1].handle);
+
+                    if (degas_post_count++ < 40 || post_result != 0)
+                        ALOGE("DEGAS_HWC_DIAG_V1: framebuffer post display=%zu result=%d",
+                              i, post_result);
+
+                    if (post_result != 0 && status == 0)
+                        status = post_result;
+                }
                 }
             }
         }
@@ -250,13 +429,14 @@ static int hwc_blank(struct hwc_composer_device_1* dev, int disp, int blank)
         return -EINVAL;
     }
 
-    if(disp > HWC_NUM_DISPLAY_TYPES)
+    if(disp < 0 || disp >= HWC_NUM_DISPLAY_TYPES)
     {
         /* Invalid parameters. */
         ALOGE("%s(%d): Invalid parameters!", __FUNCTION__, __LINE__);
         return -EINVAL;
     }
 
+    ALOGE("DEGAS_HWC_DIAG_V1: display=%d blank=%d", disp, blank);
     ctx->disp_actived[disp] = !blank;
 
 #ifdef ENABLE_HWC_GC_PATH
@@ -462,6 +642,10 @@ static int hwc_device_close(struct hw_device_t *dev)
 {
     struct hwc_context_t* ctx = (struct hwc_context_t*)dev;
     if (ctx) {
+        if (ctx->monitor.get()) {
+            ctx->monitor->requestExitAndWait();
+            ctx->monitor.clear();
+        }
 #ifdef ENABLE_OVERLAY
         if(ctx->overlayComposer)
             delete ctx->overlayComposer;
@@ -484,7 +668,7 @@ static int hwc_device_close(struct hw_device_t *dev)
                 framebuffer_close(ctx->fbdev[i]);
         }
 
-        free(ctx);
+        delete ctx;
     }
     return 0;
 }
@@ -514,14 +698,21 @@ static int hwc_device_open(const struct hw_module_t* module, const char* name,
         struct hw_device_t** device)
 {
     int status = 0;
-    hw_module_t const *gralloc;
+    hw_module_t const *gralloc = NULL;
+
+    if (!device || !name)
+        return -EINVAL;
+
+    *device = NULL;
 
     if (!strcmp(name, HWC_HARDWARE_COMPOSER)) {
+        ALOGE("DEGAS_HWC_DIAG_V1: HWC device open requested");
         struct hwc_context_t *dev;
-        dev = (hwc_context_t*)malloc(sizeof(*dev));
-
-        /* initialize our state here */
-        memset(dev, 0, sizeof(*dev));
+        dev = new (std::nothrow) hwc_context_t();
+        if (!dev) {
+            ALOGE("Failed to allocate HWC context");
+            return -ENOMEM;
+        }
 
         /* initialize the procs */
         dev->device.common.tag = HARDWARE_DEVICE_TAG;
@@ -539,8 +730,6 @@ static int hwc_device_open(const struct hw_module_t* module, const char* name,
         dev->device.query = hwc_query;
         dev->device.eventControl = hwc_event_control;
 
-        *device = &dev->device.common;
-
         // create different composers.
 #ifdef ENABLE_OVERLAY
         dev->overlayComposer = new HWOverlayComposer();
@@ -548,14 +737,18 @@ static int hwc_device_open(const struct hw_module_t* module, const char* name,
 #ifdef ENABLE_WFD_OPTIMIZATION
         dev->virtualComposer = new HWVirtualComposer();
 #endif
-#ifdef ENABLE_HWC_GC_PATH
+#if defined(ENABLE_HWC_GC_PATH) && !defined(DEGAS_HWC_FB_ONLY)
         dev->baseComposer = new HWBaselayComposer();
+        ALOGE("DEGAS_HWC_DIAG_V1: opening Vivante base composer");
         int st = dev->baseComposer->open(name, NULL);
+        ALOGE("DEGAS_HWC_DIAG_V1: Vivante open result=%d", st);
         if(st < 0)
         {
             ALOGW("Construct BaselayComposer failed, disable it.");
             delete dev->baseComposer;
             dev->baseComposer = NULL;
+            hwc_device_close(&dev->device.common);
+            return st;
         }
         char value[PROPERTY_VALUE_MAX];
         property_get( "persist.hwc.skip", value, "0" );
@@ -567,19 +760,23 @@ static int hwc_device_open(const struct hw_module_t* module, const char* name,
 #endif
 
 #if HWC_1_1
-        if (hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &gralloc) == 0) {
-            status = 0;
-        } else {
-            status = -EINVAL;
-            ALOGE("load gralloc module failed");
+        status = hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &gralloc);
+        if (status != 0 || !gralloc) {
+            ALOGE("load gralloc module failed: %d", status);
+            hwc_device_close(&dev->device.common);
+            return status != 0 ? status : -EINVAL;
         }
 
         /* defaul always open the buildin screen */
+        ALOGE("DEGAS_HWC_DIAG_V1: opening primary framebuffer");
         int err = framebuffer_open(gralloc, &dev->fbdev[HWC_DISPLAY_PRIMARY]);
+        ALOGE("DEGAS_HWC_DIAG_V1: framebuffer_open result=%d pointer=%p",
+              err, dev->fbdev[HWC_DISPLAY_PRIMARY]);
 
         if (err) {
-            ALOGE("framebuffer_open failed (%s)", strerror(-err));
-            return -err;
+            ALOGE("framebuffer_open failed: %d", err);
+            hwc_device_close(&dev->device.common);
+            return err < 0 ? err : -err;
         }
 
         private_module_t * m = (private_module_t *) gralloc;
@@ -592,6 +789,9 @@ static int hwc_device_open(const struct hw_module_t* module, const char* name,
             dev->overlayComposer->setSourceDisplayInfo(&m->info);
 #endif
 #endif
+        *device = &dev->device.common;
+    } else {
+        return -EINVAL;
     }
     return status;
 }

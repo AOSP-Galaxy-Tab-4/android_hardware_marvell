@@ -18,8 +18,8 @@ LOCAL_PATH:= $(call my-dir)
 # hw/<COPYPIX_HARDWARE_MODULE_ID>.<ro.board.platform>.so
 include $(CLEAR_VARS)
 
-BOARD_ENABLE_WFD_OPTIMIZATION ?= true 
-BOARD_ENABLE_OVERLAY ?= false
+BOARD_ENABLE_WFD_OPTIMIZATION := false
+BOARD_ENABLE_OVERLAY := false
 
 LOCAL_SRC_FILES := \
     hwcomposer.cpp \
@@ -45,8 +45,8 @@ endif
 
 LOCAL_C_INCLUDES := \
     hardware/libhardware/include \
-    hardware/marvell/pxa1088/marvell-gralloc \
-    hardware/marvell/pxa1088/graphics/user/include 
+    hardware/marvell/marvell-gralloc \
+    hardware/marvell/graphics/hal/user
 
 ifeq ($(BOARD_ENABLE_OVERLAY), true)
 LOCAL_C_INCLUDES += \
@@ -76,6 +76,8 @@ LOCAL_SHARED_LIBRARIES += libbinder \
                           libsync
 endif
 
+LOCAL_SHARED_LIBRARIES += libsync
+
 LOCAL_MODULE := hwcomposer.mrvl
 
 LOCAL_CFLAGS:= -DLOG_TAG=\"HWComposerMarvell\"
@@ -88,10 +90,17 @@ ifeq ($(BOARD_ENABLE_WFD_OPTIMIZATION), true)
 LOCAL_CFLAGS += -DENABLE_WFD_OPTIMIZATION
 endif
 
-LOCAL_C_INCLUDES += hardware/marvell/pxa1088/hwcomposerGC
-LOCAL_SHARED_LIBRARIES += libHWComposerGC
-LOCAL_CFLAGS += -DENABLE_HWC_GC_PATH
+LOCAL_C_INCLUDES += hardware/marvell/hwcomposerGC
+# # LOCAL_SHARED_LIBRARIES += libHWComposerGC
+# # LOCAL_CFLAGS += -DENABLE_HWC_GC_PATH
 LOCAL_CFLAGS += -DINTEGRATED_WITH_MARVELL
+
+# Degas diagnostic: HWC framebuffer presentation without Vivante composer
+LOCAL_CFLAGS += -DDEGAS_HWC_FB_ONLY
+ifeq ($(TARGET_DEVICE):$(TARGET_DEGAS_GALCORE_VERSION),degaswifi:5x)
+LOCAL_CFLAGS += -DDEGAS_GALCORE5_FB_FENCE
+LOCAL_SHARED_LIBRARIES += libdegas_fb_compat
+endif
 
 LOCAL_CFLAGS += -g
 
@@ -113,8 +122,8 @@ LOCAL_SRC_FILES += \
 
 LOCAL_C_INCLUDES := \
     hardware/libhardware/include \
-    hardware/marvell/pxa1088/marvell-gralloc \
-    hardware/marvell/pxa1088/graphics/user/include 
+    hardware/marvell/marvell-gralloc \
+    hardware/marvell/graphics/hal/user
 
 
 LOCAL_CFLAGS += -g

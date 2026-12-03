@@ -70,7 +70,12 @@ int HWBaselayComposer::open(const char * name, struct hw_device_t** device)
 int HWBaselayComposer::close(struct hw_device_t* dev)
 {
 #ifdef ENABLE_HWC_GC_PATH
-    return hwc_device_close_gc(&mHwc->common);
+    if (!mHwc)
+        return 0;
+
+    int ret = hwc_device_close_gc(&mHwc->common);
+    mHwc = NULL;
+    return ret;
 #else
     return 0;
 #endif
