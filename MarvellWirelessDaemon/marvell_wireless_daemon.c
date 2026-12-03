@@ -119,10 +119,10 @@ static const char* WIFI_DRIVER_MODULE_1_PATH = "/system/lib/modules/mlan.ko";
 static const char* WIFI_DRIVER_MODULE_1_NAME =     "mlan";
 static const char* WIFI_DRIVER_MODULE_1_ARG =      "";
 
-static const char* WIFI_DRIVER_MODULE_2_PATH = "/system/lib/modules/sd8887.ko";
+static const char* WIFI_DRIVER_MODULE_2_PATH = "/system/lib/modules/sd8xxx.ko";
 static const char* WIFI_DRIVER_MODULE_2_NAME =    "sd8xxx";
 //5: DRV_MODE_STA|DRV_MODE_WIFIDIRECT,  4:STA_CFG80211_MASK
-static const char* WIFI_DRIVER_MODULE_2_ARG =       "drv_mode=5 cfg80211_wext=12 sta_name=wlan wfd_name=p2p max_vir_bss=1";
+static const char* WIFI_DRIVER_MODULE_2_ARG =       "cfg80211_wext=12 sta_name=wlan uap_name=wlan wfd_name=p2p fw_name=mrvl/sd8887_uapsta.bin";
 //3:DRV_MODE_STA|DRV_MODE_UAP  0x0c:STA_CFG80211_MASK|UAP_CFG80211_MASK
 static const char* WIFI_UAP_DRIVER_MODULE_2_ARG =        "drv_mode=3 cfg80211_wext=0xc";
 static const char* WIFI_DRIVER_IFAC_NAME =         "/sys/class/net/wlan0";
@@ -141,13 +141,15 @@ static const char* BT_DRIVER_MODULE_INIT_ARG = " init_cfg=";
 static const char* BT_DRIVER_MODULE_INIT_CFG_PATH = "mrvl/bt_init_cfg.conf";
 static const char* BT_DRIVER_MODULE_INIT_CFG_STORE_PATH = "/data/misc/wireless/bt_init_cfg.conf";
 
-static const char* WIRELESS_UNIX_SOCKET_DIR = "/data/misc/wifi/sockets/socket_daemon";
+static const char* WIRELESS_UNIX_SOCKET_DIR = "/data/misc/wireless/socket_daemon";
 static const char* WIRELESS_POWER_SET_PATH = "/proc/marvell_wireless";
 static const char* MODULE_FILE = "/proc/modules";
 static const char DRIVER_PROP_NAME[]    = "wlan.driver.status";
 static const char WIFI_COUNTRY_CODE[] = "wifi.country_code";
 
 static const char* RFKILL_SD8X_PATH = "/sys/class/rfkill/rfkill0/state";
+
+static int sd8xxx_set_power(int on);
 
 static char wifi_drvdbg_arg[MAX_DRV_ARG_SIZE];
 static char bt_drvdbg_arg[MAX_DRV_ARG_SIZE];
@@ -359,6 +361,7 @@ out:
     }
     else
     {
+        power_sd8xxx.type.wifi_on = FALSE;
         property_set(DRIVER_PROP_NAME, "failed");
     }
     return ret;
@@ -632,7 +635,7 @@ int wifi_uap_enable(const char* driver_module_arg)
         }
     }
 
-    if(check_driver_loaded(WIFI_DRIVER_MODULE_8686_1_NAME) == FALSE)
+    if (access(WIFI_DRIVER_MODULE_8686_1_PATH, F_OK) == 0 && check_driver_loaded(WIFI_DRIVER_MODULE_8686_1_NAME) == FALSE)
     {
         ret = insmod(WIFI_DRIVER_MODULE_8686_1_PATH, WIFI_DRIVER_MODULE_8686_1_ARG);
         if (ret < 0)
@@ -642,7 +645,7 @@ int wifi_uap_enable(const char* driver_module_arg)
         }
     }
 
-    if(check_driver_loaded(WIFI_DRIVER_MODULE_8686_2_NAME) == FALSE)
+    if (access(WIFI_DRIVER_MODULE_8686_2_PATH, F_OK) == 0 && check_driver_loaded(WIFI_DRIVER_MODULE_8686_2_NAME) == FALSE)
     {
         ret = insmod(WIFI_DRIVER_MODULE_8686_2_PATH, WIFI_DRIVER_MODULE_8686_2_ARG);
         if (ret < 0)
@@ -664,7 +667,7 @@ int wifi_uap_disable()
     /* To speed up the recovery, detect the FW status here */
     if (wifi_get_fwstate() == FW_STATE_HUNG)
     {
-        if (wifi_uap_force_poweroff() == 0)return ret;
+        return wifi_uap_force_poweroff();
     }
     if(check_driver_loaded(WIFI_DRIVER_MODULE_8686_2_NAME) == TRUE)
     {
@@ -788,34 +791,46 @@ int wifi_uap_force_poweroff() {
         return -1;
     }
     ALOGE("wifi/uap force power off");
-    ret = system("/system/bin/rfkill block all");
-    if(ret != 0) {
-        ALOGE("---------system /system/bin/rfkill block all, ret: 0x%x, strerror: %s", ret, strerror(errno));
-    }
+    /* Firmware is shared: reset the rail even if another radio owns it. */
+    ret = sd8xxx_set_power(FALSE);
+    if (ret < 0)
+        return ret;
     if(check_driver_loaded(WIFI_DRIVER_MODULE_8686_2_NAME) == TRUE)
     {
         ret = rmmod (WIFI_DRIVER_MODULE_8686_2_NAME);
         if (ret < 0)
+        {
             ALOGE("Fail to rmmod[%s], ret = %d", WIFI_DRIVER_MODULE_8686_2_NAME, ret);
+            return ret;
+        }
     }
     if(check_driver_loaded(WIFI_DRIVER_MODULE_8686_1_NAME) == TRUE)
     {
         ret = rmmod (WIFI_DRIVER_MODULE_8686_1_NAME);
         if (ret < 0)
+        {
             ALOGE("Fail to rmmod[%s], ret = %d", WIFI_DRIVER_MODULE_8686_1_NAME, ret);
+            return ret;
+        }
     }
 
     if(check_driver_loaded(WIFI_DRIVER_MODULE_2_NAME) == TRUE)
     {
         ret = rmmod (WIFI_DRIVER_MODULE_2_NAME);
         if (ret < 0)
+        {
             ALOGE("Fail to rmmod[%s], ret = %d", WIFI_DRIVER_MODULE_2_NAME, ret);
+            return ret;
+        }
     }
     if(check_driver_loaded(WIFI_DRIVER_MODULE_1_NAME) == TRUE)
     {
         ret = rmmod (WIFI_DRIVER_MODULE_1_NAME);
         if (ret < 0)
+        {
             ALOGE("Fail to rmmod[%s], ret = %d", WIFI_DRIVER_MODULE_1_NAME, ret);
+            return ret;
+        }
     }
 
     /* We need to kill 'BT_PROCESS_NAME', for BT wouldn't recover in time after 8787 is forced power off */
@@ -842,16 +857,18 @@ int bt_fm_force_poweroff() {
         return -1;
     }
     ALOGE("bt/fm force power off");
-    ret = system("/system/bin/rfkill block all");
-    if(ret != 0) {
-        ALOGE("---------system /system/bin/rfkill block all, ret: 0x%x, strerror: %s", ret, strerror(errno));
-    }
+    ret = sd8xxx_set_power(FALSE);
+    if (ret < 0)
+        return ret;
     if(!(power_sd8xxx.type.bt_on | power_sd8xxx.type.fm_on) &&
        check_driver_loaded(BT_DRIVER_MODULE_NAME) == TRUE)
     {
         ret = rmmod(BT_DRIVER_MODULE_NAME);
         if (ret < 0)
+        {
             ALOGE("Fail to rmmod[%s], ret = %d", BT_DRIVER_MODULE_NAME, ret);
+            return ret;
+        }
     }
 
     if (power_sd8xxx.type.bt_on) {
@@ -873,7 +890,7 @@ int bt_fm_disable(void)
     /* To speed up the recovery, detect the FW status here */
     if (wifi_get_fwstate() == FW_STATE_HUNG)
     {
-        if (!bt_fm_force_poweroff())return ret;
+        return bt_fm_force_poweroff();
     }
     if(check_driver_loaded(BT_DRIVER_MODULE_NAME) == TRUE)
     {
@@ -944,28 +961,80 @@ int set_power(int on)
     return 0;
 }*/
 
+
 int set_power(int on)
 {
-    const char data = (on ? '1' : '0');
-    int fd = 0;
-    int sz = 0;
-    int ret = 0;
-    ALOGI("rfkill utils:%s: on=%d", __FUNCTION__, on);
-    if((!on) && (!(power_sd8xxx.on)))
-    {
-        ret = system("/system/bin/rfkill block all");
-        if(ret != 0)
-            ALOGE("---------system /system/bin/rfkill block all, ret: 0x%x, strerror: %s", ret, strerror(errno));
+    /* Wi-Fi, Bluetooth and FM share the SD8887 power rail. */
+    if (!on && power_sd8xxx.on)
+        return 0;
+
+    /*
+     * Avoid resetting the SD8887 when a second radio function
+     * requests power while the first is already active.
+     */
+    if (on && (
+        power_sd8xxx.type.wifi_on ||
+        power_sd8xxx.type.bt_on ||
+        power_sd8xxx.type.fm_on
+    )) {
+        /*
+         * Ownership flags are set before initialization, so
+         * verify the SDIO device is actually present.
+         */
+        if (access("/sys/bus/sdio/devices/mmc2:0001:1", F_OK) == 0)
+            return 0;
     }
-    else if(on)
-    {
-        ret = system("/system/bin/rfkill unblock all");
-        if(ret != 0)
-            ALOGE("---------system /system/bin/rfkill unblock all, ret: 0x%x, strerror: %s", ret, strerror(errno));
+
+    return sd8xxx_set_power(on);
+}
+
+/* Also used by recovery, which must bypass the normal ownership guard. */
+static int sd8xxx_set_power(int on)
+{
+    const char *path =
+        "/sys/bus/platform/devices/sd8x-rfkill/pwr_ctrl";
+    const char value = on ? '1' : '0';
+    char state[128] = {0};
+    int fd;
+    ssize_t ret;
+
+    fd = open(path, O_WRONLY);
+    if (fd < 0) {
+        ALOGE("SD8887 power open failed: %s", strerror(errno));
+        return -1;
     }
-    else{}
-out:
-    return 0;
+
+    ret = write(fd, &value, 1);
+    close(fd);
+
+    if (ret != 1) {
+        ALOGE("SD8887 power write failed: %s", strerror(errno));
+        return -1;
+    }
+
+    fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        ALOGE("SD8887 power status open failed: %s",
+              strerror(errno));
+        return -1;
+    }
+
+    ret = read(fd, state, sizeof(state) - 1);
+    close(fd);
+
+    if (ret <= 0)
+        return -1;
+
+    state[ret] = '\0';
+
+    if (on && strstr(state, "power on"))
+        return 0;
+
+    if (!on && strstr(state, "power off"))
+        return 0;
+
+    ALOGE("SD8887 unexpected power state: %s", state);
+    return -1;
 }
 
 int insmod(const char *filename, const char *args)

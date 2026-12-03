@@ -31,10 +31,14 @@
 #include <sys/types.h>
 #include <sys/select.h>
 #include <sys/mman.h>
+#include <sys/ioctl.h>
 #include <pthread.h>
 #include <utils/Log.h>
 
 #include "bt_vendor_lib.h"
+#ifdef MRVL_WIRELESS_DAEMON_API
+#include "marvell_wireless.h"
+#endif
 
 
 /* ioctl command to release the read thread before driver close */
@@ -72,6 +76,11 @@ static int bt_vnd_mrvl_if_init(const bt_vendor_callbacks_t *p_cb,
 		unsigned char *local_bdaddr)
 {
 	ALOGI("Marvell BT Vendor Lib: ver %s", VERSION);
+	if (!p_cb || p_cb->size < sizeof(*p_cb) || !local_bdaddr ||
+	    !p_cb->fwcfg_cb || !p_cb->scocfg_cb || !p_cb->lpm_cb ||
+	    !p_cb->alloc || !p_cb->dealloc || !p_cb->xmit_cb ||
+	    !p_cb->epilog_cb)
+		return -1;
 	vnd_cb = (bt_vendor_callbacks_t *) p_cb;
 	memcpy(bdaddr, local_bdaddr, sizeof(bdaddr));
 	return 0;
@@ -83,14 +92,30 @@ static int bt_vnd_mrvl_if_op(bt_vendor_opcode_t opcode, void *param)
 	int *power_state = NULL;
 	int local_st = 0;
 
+	if (!vnd_cb)
+		return -1;
+
 	/* ALOGD("opcode = %d", opcode); */
 	switch (opcode) {
 	case BT_VND_OP_POWER_CTRL:
+		if (!param)
+			return -1;
 		power_state = (int *)param;
 		if (BT_VND_PWR_OFF == *power_state) {
 			ALOGD("Power off");
+#ifdef MRVL_WIRELESS_DAEMON_API
+			ret = bluetooth_disable() ? -1 : 0;
+#endif
 		} else if (BT_VND_PWR_ON == *power_state) {
 			ALOGD("Power on");
+#ifdef MRVL_WIRELESS_DAEMON_API
+			/* The daemon owns module loading and shared SD8887 power.
+			 * Never force-reset the combo chip from the Bluetooth HAL.
+			 */
+			ret = bluetooth_enable() ? -1 : 0;
+			if (ret)
+				bluetooth_disable();
+#endif
 		} else {
 			ret = -1;
 		}
@@ -102,19 +127,24 @@ static int bt_vnd_mrvl_if_op(bt_vendor_opcode_t opcode, void *param)
 		hw_mrvl_sco_config();
 		break;
 	case BT_VND_OP_USERIAL_OPEN:
-		mchar_fd = open(mchar_port, O_RDWR|O_NOCTTY);
+		if (!param || mchar_fd >= 0)
+			return -1;
+		for (int i = 0; i < CH_MAX; ++i)
+			((int *)param)[i] = -1;
+		mchar_fd = open(mchar_port, O_RDWR|O_NOCTTY|O_CLOEXEC);
 		if (mchar_fd < 0) {
-			ALOGE("Fail to open port %s", mchar_port);
+			ALOGE("Fail to open port %s: %s", mchar_port, strerror(errno));
 			ret = -1;
 		} else {
 			ALOGD("open port %s success", mchar_port);
+			for (int i = 0; i < CH_MAX; ++i)
+				((int *)param)[i] = mchar_fd;
 			ret = 1;
 		}
-		((int *)param)[0] = mchar_fd;
 		break;
 	case BT_VND_OP_USERIAL_CLOSE:
 		if (mchar_fd < 0) {
-			ret = -1;
+			break;
 		} else {
 			/* mbtchar port is blocked on read. Release the port
 			 * before we close it.
@@ -126,12 +156,15 @@ static int bt_vnd_mrvl_if_op(bt_vendor_opcode_t opcode, void *param)
 			if (close(mchar_fd) < 0) {
 				ALOGE("Fail to close port %s", mchar_port);
 				ret = -1;
-			} else {
-				mchar_fd = -1; /* closed successfully */
 			}
+			mchar_fd = -1;
 		}
 		break;
 	case BT_VND_OP_GET_LPM_IDLE_TIMEOUT:
+		if (!param)
+			return -1;
+		/* SDIO power management lives in the driver, not a UART timer. */
+		*(uint32_t *)param = 0;
 		break;
 	case BT_VND_OP_LPM_SET_MODE:
 		/* TODO: Enable or disable LPM mode on BT Controller.
@@ -157,13 +190,23 @@ static int bt_vnd_mrvl_if_op(bt_vendor_opcode_t opcode, void *param)
 
 static void bt_vnd_mrvl_if_cleanup(void)
 {
-	return;
+	if (mchar_fd >= 0)
+		bt_vnd_mrvl_if_op(BT_VND_OP_USERIAL_CLOSE, NULL);
+	vnd_cb = NULL;
+	memset(bdaddr, 0, sizeof(bdaddr));
+}
+
+static void bt_vnd_mrvl_ssr_cleanup(int reason)
+{
+	(void)reason;
+	/* Close our transport only; Wi-Fi may still own the shared radio. */
+	bt_vnd_mrvl_if_cleanup();
 }
 
 const bt_vendor_interface_t BLUETOOTH_VENDOR_LIB_INTERFACE = {
-	sizeof(bt_vendor_interface_t),
-	bt_vnd_mrvl_if_init,
-	bt_vnd_mrvl_if_op,
-	bt_vnd_mrvl_if_cleanup,
+	.size = sizeof(bt_vendor_interface_t),
+	.init = bt_vnd_mrvl_if_init,
+	.op = bt_vnd_mrvl_if_op,
+	.cleanup = bt_vnd_mrvl_if_cleanup,
+	.ssr_cleanup = bt_vnd_mrvl_ssr_cleanup,
 };
-

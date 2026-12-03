@@ -171,31 +171,45 @@ static HC_BT_HDR *build_cmd_buf(uint16_t cmd, uint8_t pl_len, uint8_t *payload)
 	return p_buf;
 }
 
-static void parse_evt_buf(HC_BT_HDR *p_evt_buf,
+static int parse_evt_buf(HC_BT_HDR *p_evt_buf,
 		struct bt_evt_param_t *evt_params)
 {
-	uint8_t *p = (uint8_t *) (p_evt_buf + 1) + HCI_EVT_CMD_CMPL_OPCODE;
+	uint8_t *p;
 
 	assert(p_evt_buf && evt_params);
+	if (p_evt_buf->len < 6)
+		return -1;
+	p = (uint8_t *) (p_evt_buf + 1) + p_evt_buf->offset;
+	/* Command Complete: event, length, ncmd, opcode (LE), status. */
+	if (p[0] != 0x0e || p[1] < 4 || p[1] + 2 > p_evt_buf->len)
+		return -1;
+	p += HCI_EVT_CMD_CMPL_OPCODE;
 
 	/* opcode */
 	STREAM_TO_UINT16(evt_params->cmd, p);
 
 	/* command return parameter */
 	evt_params->cmd_ret_param = *p;
+	return 0;
 }
 
 static void hw_mrvl_config_start_cb(void *p_mem)
 {
 	HC_BT_HDR *p_evt_buf = (HC_BT_HDR *) p_mem;
 	struct bt_evt_param_t evt_params = {0, 0};
+	int valid;
 
 	assert(vnd_cb && p_mem);
 
-	parse_evt_buf(p_evt_buf, &evt_params);
+	valid = parse_evt_buf(p_evt_buf, &evt_params);
 
 	/* free the buffer */
 	vnd_cb->dealloc(p_evt_buf);
+	if (valid < 0 || evt_params.cmd_ret_param != 0) {
+		ALOGE("FW config command failed or returned a malformed event");
+		vnd_cb->fwcfg_cb(BT_VND_OP_RESULT_FAIL);
+		return;
+	}
 
 	switch (evt_params.cmd) {
 	case HCI_CMD_MARVELL_WRITE_BD_ADDRESS:
@@ -220,13 +234,19 @@ static void hw_mrvl_sco_config_cb(void *p_mem)
 	struct bt_evt_param_t evt_params = {0, 0};
 	uint16_t cmd;
 	HC_BT_HDR *p_buf;
+	int valid;
 
 	assert(vnd_cb && p_mem);
 
-	parse_evt_buf(p_evt_buf, &evt_params);
+	valid = parse_evt_buf(p_evt_buf, &evt_params);
 
 	/* free the buffer */
 	vnd_cb->dealloc(p_evt_buf);
+	if (valid < 0 || evt_params.cmd_ret_param != 0) {
+		ALOGE("SCO config command failed or returned a malformed event");
+		vnd_cb->scocfg_cb(BT_VND_OP_RESULT_FAIL);
+		return;
+	}
 
 	switch (evt_params.cmd) {
 	case HCI_CMD_MARVELL_WRITE_PCM_SETTINGS:

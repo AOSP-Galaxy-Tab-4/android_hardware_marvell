@@ -32,6 +32,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <errno.h>
+#include <string.h>
 #include "marvell_wireless.h"
 
 #define SOCKERR_IO          -1
@@ -46,7 +47,7 @@
 static int wireless_send_command(const char *cmd);
 static int cli_conn (const char *name);
 
-static const char *local_socket_dir = "/data/misc/wifi/sockets/socket_daemon";
+static const char *local_socket_dir = "/data/misc/wireless/socket_daemon";
 /* interfaces implements for wifi,uAP,bluetooth, FMradio*/
 int wifi_enable(void)
 {
@@ -222,4 +223,3 @@ error:
     close (fd);
     return ret;
 }
-
