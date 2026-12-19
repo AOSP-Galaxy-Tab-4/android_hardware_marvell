@@ -18,16 +18,13 @@
 #include "gpu_ceu_utils.h"
 
 #ifdef ANDROID
-
-#define SK_SUPPORT_LEGACY_SETCONFIG
-
-#include <SkImageDecoder.h>
-#include <SkImageEncoder.h>
-#include <SkBitmap.h>
 #include <android/log.h>
 #include <unistd.h>
 #include <sys/types.h>
 #include <androidfw/AssetManager.h>
+// TODO(lineage-15.1): port Skia decode/encode to Oreo SkCodec/SkEncodeImage.
+// Stubbing CEU image load/dump for bringup build.
+#define CEU_SKIA_STUB_15_1 1
 #endif
 
 ceuSTATUS _gpu_ceu_chooseConfigExact(
@@ -275,7 +272,6 @@ CEUbool _ceu_load_image_as_rgb565(
     android::AssetManager resManager;
     android::Asset * asset;
     android::String8 path("/system/app/GPUEngine-CEU-Res.apk");
-    SkBitmap bm;
 
     if(!resManager.addAssetPath(path, NULL))
     {
@@ -290,30 +286,8 @@ CEUbool _ceu_load_image_as_rgb565(
         return CEU_FALSE;
     }
 
-    if(SkImageDecoder::DecodeMemory(
-                        asset->getBuffer(false),
-                        asset->getLength(),
-                        &bm,
-                        kRGB_565_SkColorType,
-                        SkImageDecoder::kDecodePixels_Mode,
-                        NULL))
-    {
-        CEUint imgRowBytes = bm.rowBytes();
-        *imgWidth = bm.width();
-        *imgHeight = bm.height();
-
-        *data = gpu_ceu_allocate_align(GPU_ADDR_ALIGN_BYTES, (*imgHeight) * imgRowBytes);
-        if(GPU_VIR_NULL == *data)
-        {
-            GPU_CEU_ERROR_LOG(("Can not allocate memory!"));
-            return CEU_FALSE;
-        }
-
-        gpu_ceu_memcpy(*data, bm.getPixels(), (*imgHeight) * imgRowBytes);
-
-        return CEU_TRUE;
-    }
-
+    (void)asset; (void)data; (void)imgWidth; (void)imgHeight;
+    GPU_CEU_ERROR_LOG(("CEU image decode stubbed for Lineage 15.1 bringup"));
     return CEU_FALSE;
 #endif
 }
@@ -329,7 +303,6 @@ CEUbool _ceu_load_image_as_rgba8888(
     android::AssetManager resManager;
     android::Asset * asset;
     android::String8 path("/system/app/GPUEngine-CEU-Res.apk");
-    SkBitmap bm;
 
     if(!resManager.addAssetPath(path, NULL))
     {
@@ -344,30 +317,8 @@ CEUbool _ceu_load_image_as_rgba8888(
         return CEU_FALSE;
     }
 
-    if(SkImageDecoder::DecodeMemory(
-                        asset->getBuffer(false),
-                        asset->getLength(),
-                        &bm,
-                        kRGBA_8888_SkColorType,  // fix me, should be ARGB_8888
-                        SkImageDecoder::kDecodePixels_Mode,
-                        NULL))
-    {
-        CEUint imgRowBytes = bm.rowBytes();
-        *imgWidth = bm.width();
-        *imgHeight = bm.height();
-
-        *data = gpu_ceu_allocate_align(GPU_ADDR_ALIGN_BYTES, (*imgHeight) * imgRowBytes);
-        if(GPU_VIR_NULL == *data)
-        {
-            GPU_CEU_ERROR_LOG(("Can not allocate memory!"));
-            return CEU_FALSE;
-        }
-
-        gpu_ceu_memcpy(*data, bm.getPixels(), (*imgHeight) * imgRowBytes);
-
-        return CEU_TRUE;
-    }
-
+    (void)asset; (void)data; (void)imgWidth; (void)imgHeight;
+    GPU_CEU_ERROR_LOG(("CEU image decode stubbed for Lineage 15.1 bringup"));
     return CEU_FALSE;
 #else
     return CEU_FALSE;
@@ -386,46 +337,8 @@ ceuSTATUS _ceu_dump_image_from_memory(
     ceuSTATUS ret = ceuSTATUS_FAILED;
 
 #ifdef ANDROID
-    SkBitmap bm;
-    SkColorType colorType;
-    SkAlphaType alphaType;
-
-    switch (format)
-    {
-    case GPU_FORMAT_RGB565:
-        colorType = kRGB_565_SkColorType;
-        alphaType = kOpaque_SkAlphaType;
-        break;
-
-    case GPU_FORMAT_RGBA8888:
-        colorType = kRGBA_8888_SkColorType;
-        alphaType = kUnpremul_SkAlphaType;
-        break;
-
-    default:
-        GPU_CEU_ERROR_LOG(("%s: Unsupported Dump format!", __FUNCTION__));
-        return ceuSTATUS_FAILED;
-    }
-
-    SkImageInfo info = SkImageInfo::Make(
-        width, height, colorType, alphaType);
-
-    if (!bm.setInfo(info, stride)) {
-        GPU_CEU_ERROR_LOG(("%s: Invalid bitmap layout", __FUNCTION__));
-        return ceuSTATUS_FAILED;
-    }
-
-    bm.setPixels(srcMemory);
-
-    if(!SkImageEncoder::EncodeFile(outputFile, bm, SkImageEncoder::kJPEG_Type, 80))
-    {
-        GPU_CEU_ERROR_LOG(("%s: Can not dump data to file : %s", __FUNCTION__, outputFile));
-    }
-    else
-    {
-        GPU_CEU_LOG(("%s: Succeeded dumping data to file : %s", __FUNCTION__, outputFile));
-        ret = ceuSTATUS_SUCCESS;
-    }
+    (void)srcMemory; (void)outputFile; (void)width; (void)height; (void)stride; (void)format;
+    GPU_CEU_ERROR_LOG(("%s: CEU image dump stubbed for Lineage 15.1 bringup", __FUNCTION__));
 #endif
 
     return ret;
