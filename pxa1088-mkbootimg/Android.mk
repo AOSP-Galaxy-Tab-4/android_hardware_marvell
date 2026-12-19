@@ -2,9 +2,8 @@
 LOCAL_PATH:= $(call my-dir)
 include $(CLEAR_VARS)
 
-LOCAL_SRC_FILES := mkbootimg.c
-LOCAL_STATIC_LIBRARIES := libmincrypt
-
+LOCAL_SRC_FILES := mkbootimg.c sha.c
+LOCAL_C_INCLUDES := $(LOCAL_PATH)
 LOCAL_MODULE := pxa1088-mkbootimg
 
 include $(BUILD_HOST_EXECUTABLE)
@@ -21,8 +20,9 @@ LOCAL_MODULE := pxa1088-dtbTool
 include $(BUILD_HOST_EXECUTABLE)
 
 include $(CLEAR_VARS)
-LOCAL_SRC_FILES := mkbootimg.c
-LOCAL_STATIC_LIBRARIES := libmincrypt libcutils libc
+LOCAL_SRC_FILES := mkbootimg.c sha.c
+LOCAL_C_INCLUDES := $(LOCAL_PATH)
+LOCAL_STATIC_LIBRARIES := libcutils libc
 LOCAL_MODULE := utility_pxa1088-mkbootimg
 LOCAL_MODULE_TAGS := eng
 LOCAL_MODULE_STEM := pxa1088-mkbootimg
