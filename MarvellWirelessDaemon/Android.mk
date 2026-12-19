@@ -15,10 +15,11 @@ LOCAL_SRC_FILES := \
 #endif
 
 LOCAL_SHARED_LIBRARIES := \
-    libc\
+    libc \
     libcutils \
     libutils \
-    libnetutils
+    libnetutils \
+    liblog
 #    libbluetooth
 
 LOCAL_MODULE:=MarvellWirelessDaemon
